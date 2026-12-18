@@ -1298,6 +1298,76 @@ def test_missing_envvar_sequence(runner, envvar, expected):
     assert f"Error: Missing option {expected}." in result.output
 
 
+def test_error_hint_envvar_auto_prefix(runner):
+    @click.command()
+    @click.option("--port", type=int, required=True, show_envvar=True)
+    def cmd(port):
+        click.echo(port)
+
+    missing = runner.invoke(cmd, [], auto_envvar_prefix="MYAPP")
+    assert missing.exit_code == 2
+    assert "Error: Missing option '--port' (env var: 'MYAPP_PORT')." in missing.output
+
+    invalid = runner.invoke(cmd, ["--port", "bad"], auto_envvar_prefix="MYAPP")
+    assert invalid.exit_code == 2
+    assert (
+        "Error: Invalid value for '--port' (env var: 'MYAPP_PORT'): 'bad' is not"
+        in invalid.output
+    )
+
+
+def test_error_hint_envvar_auto_prefix_nested_and_overrides(runner):
+    @click.group()
+    def cli():
+        pass
+
+    @cli.command("foo-bar")
+    @click.option("--baz", required=True, show_envvar=True)
+    def foo_bar(baz):
+        pass
+
+    nested = runner.invoke(cli, ["foo-bar"], auto_envvar_prefix="TEST")
+    assert nested.exit_code == 2
+    assert (
+        "Error: Missing option '--baz' (env var: 'TEST_FOO_BAR_BAZ')." in nested.output
+    )
+
+    opt_no_auto = click.Option(
+        ["--token"], required=True, show_envvar=True, allow_from_autoenv=False
+    )
+    no_auto = runner.invoke(
+        click.Command("cli", params=[opt_no_auto]), [], auto_envvar_prefix="TEST"
+    )
+    assert no_auto.exit_code == 2
+    assert "Error: Missing option '--token'." in no_auto.output
+
+    opt_explicit = click.Option(
+        ["--token"], envvar="EXPLICIT_TOKEN", required=True, show_envvar=True
+    )
+    explicit = runner.invoke(
+        click.Command("cli", params=[opt_explicit]), [], auto_envvar_prefix="TEST"
+    )
+    assert explicit.exit_code == 2
+    assert (
+        "Error: Missing option '--token' (env var: 'EXPLICIT_TOKEN')."
+        in explicit.output
+    )
+
+    assert opt_no_auto.get_error_hint(None) == "'--token'"
+
+
+@pytest.mark.parametrize("envvar", [None, [], ""])
+def test_missing_envvar_empty_with_auto_prefix(runner, envvar):
+    option = click.Option(["--units"], envvar=envvar, show_envvar=True, required=True)
+    result = runner.invoke(
+        click.Command("cli", params=[option]), [], auto_envvar_prefix="WEATHER"
+    )
+    assert result.exit_code == 2
+    assert (
+        "Error: Missing option '--units' (env var: 'WEATHER_UNITS')." in result.output
+    )
+
+
 def test_case_insensitive_choice(runner):
     @click.command()
     @click.option("--foo", type=click.Choice(["Orange", "Apple"], case_sensitive=False))
