@@ -522,3 +522,41 @@ def test_files_closed(tmp_path) -> None:
         assert not current_warnings, "There should be no warnings to start"
         _get_completions(cli, args=[], incomplete="")
         assert not current_warnings, "There should be no warnings after either"
+
+
+@pytest.mark.parametrize(
+    ("comp_words", "comp_cword", "expect_args", "expect_incomplete"),
+    [
+        (r"mycli sub C:\Users\ann\doc", "2", ["sub"], r"C:\Users\ann\doc"),
+        (r"mycli sub C:\Temp\\", "2", ["sub"], r"C:\Temp\\"),
+        (r'mycli "C:\Program Files\App" sub', "2", [r"C:\Program Files\App"], "sub"),
+        (r"mycli 'C:\It''s\App' sub", "2", [r"C:\It's\App"], "sub"),
+        (r"mycli my` file sub", "2", ["my file"], "sub"),
+        (r"mycli 'C:\Users\unclosed", "1", [], r"C:\Users\unclosed"),
+    ],
+)
+def test_powershell_get_completion_args_preserves_backslashes(
+    monkeypatch, comp_words, comp_cword, expect_args, expect_incomplete
+):
+    from click.shell_completion import PowerShellComplete
+
+    monkeypatch.setenv("COMP_WORDS", comp_words)
+    monkeypatch.setenv("COMP_CWORD", comp_cword)
+    pc = PowerShellComplete(cli=Command("mycli"), ctx_args={}, prog_name="mycli", complete_var="_X")
+    args, incomplete = pc.get_completion_args()
+    assert args == expect_args
+    assert incomplete == expect_incomplete
+
+
+def test_powershell_source_quotes_prog_name():
+    from click.shell_completion import PowerShellComplete
+
+    pc = PowerShellComplete(cli=Command("my cli"), ctx_args={}, prog_name="my cli", complete_var="_X")
+    src = pc.source()
+    assert "-CommandName 'my cli'" in src
+    assert "& 'my cli'" in src
+
+    pc_quote = PowerShellComplete(cli=Command("it's"), ctx_args={}, prog_name="it's", complete_var="_X")
+    src_quote = pc_quote.source()
+    assert "-CommandName 'it''s'" in src_quote
+    assert "& 'it''s'" in src_quote

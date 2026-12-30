@@ -428,8 +428,13 @@ class BashComplete(ShellComplete):
         self._check_version()
         return super().source()
 
+    def source_vars(self) -> _SourceVarsDict:
+        vars_ = super().source_vars()
+        vars_["prog_name"] = "'" + self.prog_name.replace("'", "''") + "'"
+        return vars_
+
     def get_completion_args(self) -> tuple[list[str], str]:
-        cwords = split_arg_string(os.environ["COMP_WORDS"])
+        cwords = _split_powershell_args(os.environ["COMP_WORDS"])
         cword = int(os.environ["COMP_CWORD"])
         args = cwords[1:cword]
 
@@ -450,8 +455,13 @@ class ZshComplete(ShellComplete):
     name: t.ClassVar[str] = "zsh"
     source_template: t.ClassVar[str] = _SOURCE_ZSH
 
+    def source_vars(self) -> _SourceVarsDict:
+        vars_ = super().source_vars()
+        vars_["prog_name"] = "'" + self.prog_name.replace("'", "''") + "'"
+        return vars_
+
     def get_completion_args(self) -> tuple[list[str], str]:
-        cwords = split_arg_string(os.environ["COMP_WORDS"])
+        cwords = _split_powershell_args(os.environ["COMP_WORDS"])
         cword = int(os.environ["COMP_CWORD"])
         args = cwords[1:cword]
 
@@ -522,8 +532,13 @@ class PowerShellComplete(ShellComplete):
     name: t.ClassVar[str] = "powershell"
     source_template: t.ClassVar[str] = _SOURCE_POWERSHELL
 
+    def source_vars(self) -> _SourceVarsDict:
+        vars_ = super().source_vars()
+        vars_["prog_name"] = "'" + self.prog_name.replace("'", "''") + "'"
+        return vars_
+
     def get_completion_args(self) -> tuple[list[str], str]:
-        cwords = split_arg_string(os.environ["COMP_WORDS"])
+        cwords = _split_powershell_args(os.environ["COMP_WORDS"])
         cword = int(os.environ["COMP_CWORD"])
         args = cwords[1:cword]
 
@@ -593,6 +608,73 @@ def get_completion_class(shell: str) -> type[ShellComplete] | None:
     :param shell: Name the class is registered under.
     """
     return _available_shells.get(shell)
+
+
+def _split_powershell_args(string: str) -> list[str]:
+    """Split a PowerShell command line into arguments.
+
+    Unlike POSIX ``shlex``, backslashes are literal characters (for
+    Windows paths), backticks escape the following character outside
+    single-quoted strings, and ``''`` inside single quotes (or ``""``
+    inside double quotes) represents a literal quote. Unclosed quotes
+    leave the trailing partial token intact for completion.
+    """
+    out: list[str] = []
+    buf: list[str] = []
+    in_token = False
+    quote: str | None = None
+    i = 0
+    n = len(string)
+
+    while i < n:
+        ch = string[i]
+        if quote == "'":
+            if ch == "'":
+                if i + 1 < n and string[i + 1] == "'":
+                    buf.append("'")
+                    i += 2
+                    continue
+                quote = None
+            else:
+                buf.append(ch)
+        elif quote == '"':
+            if ch == "`":
+                if i + 1 < n:
+                    buf.append(string[i + 1])
+                    i += 2
+                    continue
+            elif ch == '"':
+                if i + 1 < n and string[i + 1] == '"':
+                    buf.append('"')
+                    i += 2
+                    continue
+                quote = None
+            else:
+                buf.append(ch)
+        else:
+            if ch.isspace():
+                if in_token:
+                    out.append("".join(buf))
+                    buf.clear()
+                    in_token = False
+            elif ch == "`":
+                in_token = True
+                if i + 1 < n:
+                    buf.append(string[i + 1])
+                    i += 2
+                    continue
+            elif ch in ("'", '"'):
+                in_token = True
+                quote = ch
+            else:
+                in_token = True
+                buf.append(ch)
+        i += 1
+
+    if in_token:
+        out.append("".join(buf))
+
+    return out
 
 
 def split_arg_string(string: str) -> list[str]:
